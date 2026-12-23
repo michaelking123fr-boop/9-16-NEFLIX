@@ -1,0 +1,51 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+    --font-display: "Archivo", "Liberation Sans", "DejaVu Sans", sans-serif;
+    --font-serif-map: "Libre Baskerville", Georgia, "Liberation Serif", "DejaVu Serif", serif;
+    --font-mono-doc: "IBM Plex Mono", "Courier New", "Liberation Mono", monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: #0e0f11;
+    color: #f0eee9;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-serif-map {
+  font-family: var(--font-serif-map);
+}
+
+.font-mono-doc {
+  font-family: var(--font-mono-doc);
+}
+
+/* Subtle dark scrollbars for the studio sidebar */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}

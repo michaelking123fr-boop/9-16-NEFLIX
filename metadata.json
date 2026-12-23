@@ -1,0 +1,8 @@
+{
+  "name": "Remix Atlas Documental",
+  "description": "Estudio web para crear documentales cinematográficos en 1080p sobre mapa real de Natural Earth, con fotos clavadas, notas mecanografiadas, sellos, voz sincronizada y exportación MP4.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
