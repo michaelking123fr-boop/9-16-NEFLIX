@@ -69,6 +69,10 @@ interface RightSidebarProps {
   onRemoveVoice: () => void;
   sfxEnabled: boolean;
   onToggleSfx: () => void;
+  tiktokSubsEnabled: boolean;
+  onToggleTiktokSubs: (enabled: boolean) => void;
+  subtitleOffsetSec: number;
+  onSubtitleOffsetChange: (offsetSec: number) => void;
   scenes: PlannedScene[];
   onSeek: (t: number) => void;
   photoPrompts: Record<string, string>;
@@ -102,6 +106,10 @@ export function RightSidebar({
   onRemoveVoice,
   sfxEnabled,
   onToggleSfx,
+  tiktokSubsEnabled,
+  onToggleTiktokSubs,
+  subtitleOffsetSec,
+  onSubtitleOffsetChange,
   scenes,
   onSeek,
   photoPrompts,
@@ -600,6 +608,66 @@ export function RightSidebar({
                 Sin voz cargada todavía: la vista previa usa una duración estimada ({formatClock(scenes.reduce((a, s) => a + s.d, 0))}) a 140 palabras por minuto.
               </p>
             )}
+
+            {/* Viral TikTok Subtitles section */}
+            <div className="space-y-3 border-t border-white/[0.08] pt-4">
+              <label className="flex cursor-pointer items-start gap-2.5 select-none">
+                <input
+                  type="checkbox"
+                  checked={tiktokSubsEnabled}
+                  onChange={(e) => onToggleTiktokSubs(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-white/25 bg-[#0e1014] accent-[#ffd84a]"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#f0eee9]">
+                    Subtítulos TikTok (2-4 palabras)
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-[#8d8f95]">
+                    {audioState
+                      ? 'Sincronizados con la duración y pausas reales de voz.mp3. Oculta la caja de frase para evitar choques.'
+                      : 'Sincronizados con la narración estimada. Sube voz.mp3 para alinearlos a las pausas reales.'}
+                  </p>
+                </div>
+              </label>
+
+              <div className={`space-y-1.5 ${tiktokSubsEnabled ? 'opacity-100' : 'opacity-50'}`}>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <label htmlFor="subtitle-offset-slider" className="font-medium text-[#d5d6da]">
+                    Ajuste subtítulos (-1.0s a +1.0s)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-doc tabular-nums text-[#ffd84a]">
+                      {subtitleOffsetSec > 0 ? `+${subtitleOffsetSec.toFixed(2)}s` : `${subtitleOffsetSec.toFixed(2)}s`}
+                    </span>
+                    {Math.abs(subtitleOffsetSec) > 0.001 && (
+                      <button
+                        type="button"
+                        onClick={() => onSubtitleOffsetChange(0)}
+                        className="text-[10px] text-[#9b9da2] underline hover:text-white"
+                      >
+                        0.0s
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  id="subtitle-offset-slider"
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={subtitleOffsetSec}
+                  onChange={(e) => onSubtitleOffsetChange(parseFloat(e.target.value))}
+                  disabled={!tiktokSubsEnabled}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/15 accent-[#ffd84a] disabled:cursor-not-allowed"
+                />
+                <div className="flex justify-between text-[10px] text-[#7a7c82]">
+                  <span>-1.0s (adelantar)</span>
+                  <span>0.0s</span>
+                  <span>+1.0s (atrasar)</span>
+                </div>
+              </div>
+            </div>
 
             {/* SFX section */}
             <div className="space-y-2.5 border-t border-white/[0.08] pt-4">

@@ -8,6 +8,8 @@ import type {
   PlannedCard,
   PlannedScene,
   RGB,
+  SubtitleCue,
+  SubtitleToken,
 } from '../types/documentary';
 import { MAP_DRAW_SCALE } from './mapaRenderer';
 import {
@@ -27,10 +29,12 @@ import {
   tiemposEscena,
   TINTA,
 } from './math';
+import { buildSubtitlesForScenes, getActiveSubtitle } from './subtitles';
 
 const FONT_TITULO = '"Archivo", "Liberation Sans", "DejaVu Sans", Arial, sans-serif';
 const FONT_SERIF = '"Libre Baskerville", Georgia, "Liberation Serif", "DejaVu Serif", serif';
 const FONT_MONO = '"IBM Plex Mono", "Courier New", "Liberation Mono", monospace';
+const FONT_SUBTITLE = '"Poppins", "Archivo", "Liberation Sans", "DejaVu Sans", Arial, sans-serif';
 
 function fontSpec(tipo: 'titulo' | 'serif' | 'mono', tam: number): string {
   const px = Math.max(10, Math.round(tam));
@@ -530,13 +534,19 @@ export class DocumentaryEngine {
   private readonly sitioFinal = new Map<string, number>();
   private readonly scratchCtx: CanvasRenderingContext2D;
   private readonly vignetteGradient: CanvasGradient;
+  private subtitleCues: SubtitleCue[] = [];
+  private subtitlesEnabled = false;
+  private subtitleOffsetSec = 0;
 
   constructor(
     guion: Guion,
     mapCanvas: HTMLCanvasElement,
     marcas: number[],
     photos: Map<string, PhotoAsset>,
-    aspect: AspectMode = '16:9'
+    aspect: AspectMode = '16:9',
+    audioBuffer: AudioBuffer | null = null,
+    subtitlesEnabled = false,
+    subtitleOffsetSec = 0
   ) {
     this.guion = guion;
     this.mapCanvas = mapCanvas;
@@ -548,6 +558,9 @@ export class DocumentaryEngine {
     this.isVert = aspect === '9:16';
     this.total = marcas[marcas.length - 1];
     this.pinSprite = createPinSprite();
+    this.subtitlesEnabled = subtitlesEnabled;
+    this.subtitleOffsetSec = subtitleOffsetSec;
+    this.subtitleCues = buildSubtitlesForScenes(guion.escenas, marcas, audioBuffer);
 
     const scratch = document.createElement('canvas');
     scratch.width = 16;
@@ -1395,10 +1408,10 @@ export class DocumentaryEngine {
       }
     }
 
-    // 4. Bottom caption (frase) — raised to ~76% height in 9:16 TikTok / Reels safe zone
+    // 4. Bottom caption (frase) — hidden when TikTok subtitles are active so texts never compete
     const frase = String(esc.frase || '').toUpperCase();
     const { tFrase } = tiemposEscena(dur, e.cosas.length, inicio, e.mapa);
-    if (frase && tl >= tFrase && !enTesis && !fin && sale > 0.01) {
+    if (frase && tl >= tFrase && !enTesis && !fin && !this.subtitlesEnabled && sale > 0.01) {
       const a = suave((tl - tFrase) / 0.4) * sale;
       let fit = fitText(
         ctx,
@@ -1493,6 +1506,152 @@ export class DocumentaryEngine {
         ctx.drawImage(this.glitchCanvas, 0, 0);
       }
     }
+  }
+
+  setSubtitleOptions(enabled: boolean, offsetSec: number) {
+    this.subtitlesEnabled = enabled;
+    this.subtitleOffsetSec = offsetSec;
+  }
+
+  getSubtitleCues(): SubtitleCue[] {
+    return this.subtitleCues;
+  }
+
+  private drawSubtitles(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    tl: number,
+    e: PlannedScene
+  ) {
+    if (!this.subtitlesEnabled) return;
+
+    const ultima = e.i === this.escenas.length - 1;
+    const inicio = inicioFotos(this.guion, e.i);
+    const durCierre = ultima && this.guion.cierre ? Math.min(2.8, e.d * 0.3) : 0;
+    const inOpening = e.i === 0 && Boolean(this.guion.titulo) && tl < inicio;
+    const inClosing = durCierre > 0 && tl > e.d - durCierre;
+
+    // Hide subtitles during the initial opening title and the final closing card
+    if (inOpening || inClosing) return;
+
+    const cue = getActiveSubtitle(this.subtitleCues, t, this.subtitleOffsetSec);
+    if (!cue || cue.tokens.length === 0) return;
+
+    const W = this.W;
+    const H = this.H;
+    const maxW = this.isVert ? 880 : Math.round(W * 0.72);
+    const centerY = this.isVert ? Math.round(H * 0.75) : Math.round(H * 0.85);
+    let fontSize = this.isVert ? 60 : 54;
+    const minFontSize = this.isVert ? 48 : 42;
+    const maxLines = 2;
+
+    // Wrap tokens cleanly into 1 or 2 lines within maxW
+    const wrapTokens = (size: number): SubtitleToken[][] => {
+      ctx.font = `800 ${size}px ${FONT_SUBTITLE}`;
+      const spaceW = ctx.measureText(' ').width;
+      const lines: SubtitleToken[][] = [];
+      let cur: SubtitleToken[] = [];
+      let curW = 0;
+
+      for (const tok of cue.tokens) {
+        const tw = ctx.measureText(tok.text).width;
+        const nextW = cur.length > 0 ? curW + spaceW + tw : tw;
+        if (cur.length > 0 && nextW > maxW) {
+          lines.push(cur);
+          cur = [tok];
+          curW = tw;
+        } else {
+          cur.push(tok);
+          curW = nextW;
+        }
+      }
+      if (cur.length > 0) lines.push(cur);
+      return lines;
+    };
+
+    let lines = wrapTokens(fontSize);
+    while (
+      fontSize > minFontSize &&
+      (lines.length > maxLines ||
+        lines.some((ln) => {
+          ctx.font = `800 ${fontSize}px ${FONT_SUBTITLE}`;
+          return ctx.measureText(ln.map((tk) => tk.text).join(' ')).width > maxW;
+        }))
+    ) {
+      fontSize -= 2;
+      lines = wrapTokens(fontSize);
+    }
+
+    // Also try balanced 2-line split when 2 lines look lopsided
+    if (lines.length === 2 && lines[1].length === 1 && cue.tokens.length >= 3) {
+      const splitIdx = Math.ceil(cue.tokens.length / 2);
+      const a = cue.tokens.slice(0, splitIdx);
+      const b = cue.tokens.slice(splitIdx);
+      ctx.font = `800 ${fontSize}px ${FONT_SUBTITLE}`;
+      const wa = ctx.measureText(a.map((tk) => tk.text).join(' ')).width;
+      const wb = ctx.measureText(b.map((tk) => tk.text).join(' ')).width;
+      if (wa <= maxW && wb <= maxW) {
+        lines = [a, b];
+      }
+    }
+
+    // Crisp micro pop-in on the start of each chunk
+    const age = Math.max(0, t - this.subtitleOffsetSec - cue.start);
+    const popT = suave(Math.min(1, age / 0.09));
+    const scale = 0.92 + 0.08 * popT;
+
+    const lineH = Math.round(fontSize * 1.18);
+    const strokeWidth = this.isVert ? 20 : 16; // 10px visible outer black border on 1080px width
+    const startY = -((lines.length - 1) * lineH) / 2;
+
+    ctx.save();
+    ctx.translate(W / 2, centerY);
+    ctx.scale(scale, scale);
+    ctx.font = `800 ${fontSize}px ${FONT_SUBTITLE}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+
+    const spaceW = ctx.measureText(' ').width;
+
+    // Pass 1: thick black outline + soft drop shadow
+    ctx.save();
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = strokeWidth;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+
+    lines.forEach((lineTokens, lIdx) => {
+      const ly = startY + lIdx * lineH;
+      const totalW =
+        lineTokens.reduce((acc, tk) => acc + ctx.measureText(tk.text).width, 0) +
+        Math.max(0, lineTokens.length - 1) * spaceW;
+      let x = -totalW / 2;
+      for (const tk of lineTokens) {
+        ctx.strokeText(tk.text, x, ly);
+        x += ctx.measureText(tk.text).width + spaceW;
+      }
+    });
+    ctx.restore();
+
+    // Pass 2: razor-sharp white / #ffd84a fill without shadow
+    lines.forEach((lineTokens, lIdx) => {
+      const ly = startY + lIdx * lineH;
+      const totalW =
+        lineTokens.reduce((acc, tk) => acc + ctx.measureText(tk.text).width, 0) +
+        Math.max(0, lineTokens.length - 1) * spaceW;
+      let x = -totalW / 2;
+      for (const tk of lineTokens) {
+        ctx.fillStyle = tk.highlight ? '#ffd84a' : '#ffffff';
+        ctx.fillText(tk.text, x, ly);
+        x += ctx.measureText(tk.text).width + spaceW;
+      }
+    });
+
+    ctx.restore();
   }
 
   getActiveScene(t: number): PlannedScene {
@@ -1600,6 +1759,9 @@ export class DocumentaryEngine {
 
     // 7. Narrative overlays (title, year card, thesis w/ 0.70 veil, caption, closing glitch w/ 0.82 veil)
     this.drawOverlays(ctx, tl, e, sale);
+
+    // 7b. Synced viral TikTok subtitles (hidden during opening title & closing card)
+    this.drawSubtitles(ctx, t, tl, e);
 
     // 8. Fade in / out to black
     if (t > this.total - 0.6) {

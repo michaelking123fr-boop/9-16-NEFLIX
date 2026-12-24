@@ -154,3 +154,17 @@ export interface ExportProgress {
   formatLabel: string;
   error?: string;
 }
+
+export interface SubtitleToken {
+  text: string;
+  highlight: boolean;
+}
+
+export interface SubtitleCue {
+  sceneIndex: number;
+  start: number;
+  end: number;
+  tokens: SubtitleToken[];
+  text: string;
+}
+

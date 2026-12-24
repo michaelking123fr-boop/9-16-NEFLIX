@@ -87,11 +87,13 @@ export default function App() {
   const [customMapName, setCustomMapName] = useState<string | null>(null);
   const [customMapVersion, setCustomMapVersion] = useState<number>(0);
 
-  // Audio
+  // Audio & Subtitles
   const [audioState, setAudioState] = useState<AudioState | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [isDecodingAudio, setIsDecodingAudio] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [tiktokSubsEnabled, setTiktokSubsEnabled] = useState<boolean>(initial.aspectMode === '9:16');
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
 
   // Engine & playback
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,10 +122,14 @@ export default function App() {
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
 
-  // Wait once for Google Fonts so canvas typography matches motor.py & screenshots
+  // Wait once for Google Fonts (including Poppins 800 for TikTok subtitles) so canvas matches cleanly
   useEffect(() => {
     let alive = true;
-    document.fonts.ready.then(() => {
+    Promise.all([
+      document.fonts.ready,
+      document.fonts.load('800 60px "Poppins"').catch(() => []),
+      document.fonts.load('700 60px "Poppins"').catch(() => []),
+    ]).then(() => {
       if (alive) setFontsReady(true);
     });
     return () => {
@@ -196,7 +202,16 @@ export default function App() {
       }
 
       if (cancelled) return;
-      const engine = new DocumentaryEngine(guion, mapCanvas, marcas, photos, aspectMode);
+      const engine = new DocumentaryEngine(
+        guion,
+        mapCanvas,
+        marcas,
+        photos,
+        aspectMode,
+        audioState?.buffer ?? null,
+        tiktokSubsEnabled,
+        subtitleOffsetSec
+      );
       engineRef.current = engine;
       setScenes(engine.escenas);
       setTotalDuration(engine.total);
@@ -229,7 +244,17 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+    // tiktokSubsEnabled & subtitleOffsetSec update live via engine.setSubtitleOptions below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guion, marcas, photos, customMapImage, customMapVersion, fontsReady, audioState, sfxEnabled, aspectMode, drawCurrentFrame]);
+
+  // Keep subtitle checkbox & fine offset synced live on canvas & export without rebuilding the map
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setSubtitleOptions(tiktokSubsEnabled, subtitleOffsetSec);
+    drawCurrentFrame(timeRef.current);
+  }, [tiktokSubsEnabled, subtitleOffsetSec, drawCurrentFrame]);
 
   // Playback loop synced to WebAudio clock when audio buffer is active
   useEffect(() => {
@@ -357,6 +382,7 @@ export default function App() {
     if (nextAspect === aspectMode) return;
     setIsPlaying(false);
     setAspectMode(nextAspect);
+    setTiktokSubsEnabled(nextAspect === '9:16');
   };
 
   const handleApplyJson = () => {
@@ -559,6 +585,7 @@ export default function App() {
     const engine = engineRef.current;
     if (!engine || isRenderingMap) return;
     setIsPlaying(false);
+    engine.setSubtitleOptions(tiktokSubsEnabled, subtitleOffsetSec);
 
     const abort = new AbortController();
     exportAbortRef.current = abort;
@@ -736,6 +763,10 @@ export default function App() {
           onRemoveVoice={() => setAudioState(null)}
           sfxEnabled={sfxEnabled}
           onToggleSfx={() => setSfxEnabled((s) => !s)}
+          tiktokSubsEnabled={tiktokSubsEnabled}
+          onToggleTiktokSubs={setTiktokSubsEnabled}
+          subtitleOffsetSec={subtitleOffsetSec}
+          onSubtitleOffsetChange={setSubtitleOffsetSec}
           scenes={scenes}
           onSeek={handleSeek}
           photoPrompts={photoPrompts}
